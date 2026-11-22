@@ -1,0 +1,196 @@
+#========================
+# Author: Kaique Fernandes
+# Library: Equation of Motion for FlightDynamics
+#========================
+import math as m
+
+import numpy as np
+from numpy.typing import NDArray
+
+Vector = NDArray[np.float64]
+
+
+class EqM:
+    '''
+    Equation of Motions Set
+    '''
+    def __init__(self,
+                 simulation_time: float,
+                 mass_kg: float,
+                 inertia_tensor_kgm2: Vector,
+                 ground_forces_and_moments_N_Nm: Vector,
+                 aero_forces_and_moments_N_Nm: Vector,
+                 thrust_force_and_moments_N_Nm: Vector):
+
+        self.simulation_time_s = simulation_time
+        self.time_step_s = 0.1
+        self.time_s = 0.0
+        self.g_mps2 = 9.80665
+        if mass_kg <= 0:
+            raise ValueError("mass_kg must be positive")
+        self.mass_kg = mass_kg
+        self.weight_N = np.array([[0.0], [0.0], [self.mass_kg * self.g_mps2]])
+
+        inertia_tensor = np.asarray(inertia_tensor_kgm2, dtype=float)
+        if inertia_tensor.shape == (3,):
+            inertia_tensor = np.diag(inertia_tensor)
+        if inertia_tensor.shape != (3, 3):
+            raise ValueError("inertia_tensor_kgm2 must contain three principal moments or be a 3x3 tensor")
+        if not np.allclose(inertia_tensor, inertia_tensor.T):
+            raise ValueError("inertia_tensor_kgm2 must be symmetric")
+        if np.any(np.linalg.eigvalsh(inertia_tensor) <= 0):
+            raise ValueError("inertia_tensor_kgm2 must be positive definite")
+        self.inertia_tensor_kgm2 = inertia_tensor
+
+        self.ground_forces_and_moments_N_Nm = self._force_moment_vector(ground_forces_and_moments_N_Nm)
+        self.aero_forces_and_moments_N_Nm = self._force_moment_vector(aero_forces_and_moments_N_Nm)
+        self.thrust_force_and_moments_N_Nm = self._force_moment_vector(thrust_force_and_moments_N_Nm)
+
+        self.p_radps = 0.0
+        self.q_radps = 0.0
+        self.r_radps = 0.0
+        self.body_rates_radps = np.array([[self.p_radps], [self.q_radps], [self.r_radps]])
+
+        self.u_mps = 0.0
+        self.v_mps = 0.0
+        self.w_mps = 0.0
+        self.body_velocities_mps = np.array([[self.u_mps], [self.v_mps], [self.w_mps]])
+
+        self.theta_deg = 0.0
+        self.psi_deg = 0.0
+        self.phi_deg = 0.0
+        # Euler angle order is roll (phi), pitch (theta), yaw (psi).
+        self.euler_angles_deg = np.array([[self.phi_deg], [self.theta_deg], [self.psi_deg]])
+
+        self.x_m = 0.0
+        self.y_m = 0.0
+        self.z_m = 0.0
+        self.position_m = np.array([[self.x_m], [self.y_m], [self.z_m]])
+
+    @staticmethod
+    def _force_moment_vector(values: Vector) -> Vector:
+        values = np.asarray(values, dtype=float).reshape(-1)
+        if values.size != 6:
+            raise ValueError("force and moment inputs must contain [Fx, Fy, Fz, Mx, My, Mz]")
+        return values.reshape((6, 1))
+
+    def External_forces_and_moments(self) -> tuple[Vector, Vector, Vector]:
+        # Weight is defined in Earth NED axes; rotate it into body axes before summing.
+        self.weight_N_body = self.Earth_2_Body(self.weight_N)
+        self.external_forces_N_body = (
+            self.weight_N_body
+            + self.ground_forces_and_moments_N_Nm[:3]
+            + self.aero_forces_and_moments_N_Nm[:3]
+            + self.thrust_force_and_moments_N_Nm[:3]
+        )
+        self.external_moments_Nm_body = (
+            self.ground_forces_and_moments_N_Nm[3:]
+            + self.aero_forces_and_moments_N_Nm[3:]
+            + self.thrust_force_and_moments_N_Nm[3:]
+        )
+        return (
+            self.external_forces_N_body,
+            self.external_moments_Nm_body,
+            self.Load_Factor(),
+        )
+
+    def Load_Factor(self) -> Vector:
+        # Body axes use x forward, y right, z down. Load factor is expressed in g.
+        return self.external_forces_N_body / (self.mass_kg * self.g_mps2)
+
+    def Body_Rates(self) -> Vector:
+        """Return body angular acceleration [p_dot, q_dot, r_dot] in rad/s²."""
+        moments = self.External_forces_and_moments()[1]
+        rates = self.body_rates_radps[:, 0]
+        angular_momentum = (self.inertia_tensor_kgm2 @ self.body_rates_radps)[:, 0]
+        gyroscopic_moment = np.cross(rates, angular_momentum).reshape((3, 1))
+        return np.linalg.solve(self.inertia_tensor_kgm2, moments - gyroscopic_moment)
+
+    def Body_Velocities(self) -> Vector:
+        """Return body translational acceleration [u_dot, v_dot, w_dot] in m/s²."""
+        forces = self.External_forces_and_moments()[0]
+        rotational_term = np.cross(
+            self.body_rates_radps[:, 0], self.body_velocities_mps[:, 0]
+        ).reshape((3, 1))
+        return forces / self.mass_kg - rotational_term
+
+    def Inertial_Data(self) -> Vector:
+        """Return body velocity expressed in Earth NED axes (m/s)."""
+
+        #self.inertial_velocity_mps = self.Body_2_Earth(self.Body_Velocities())
+        #
+        #x_m = self.Integrator(self.x_m, self.inertial_velocity_mps)[0]
+        #y_m = self.Integrator(self.y_m, self.inertial_velocity_mps)[1]
+        #z_m = self.Integrator(self.z_m, self.inertial_velocity_mps)[2]
+
+        #iterated_position = np.array([[x_m],
+        #                            [y_m],
+        #                            [z_m]])
+
+        #return iterated_position
+        self.inertial_velocity_mps = self.Body_2_Earth(self.body_velocities_mps)
+        return self.inertial_velocity_mps
+
+    def Trajectory_Data(self) -> tuple[float, float, float]:
+        """Update and return horizontal speed, flight path angle, and track angle."""
+
+        velocity = self.Body_2_Earth(self.body_velocities_mps)[:, 0]
+        self.ground_speed_mps = (velocity[0]**2 + velocity[1]**2)**0.5
+        self.gamma_deg = m.degrees(m.atan2(-velocity[1] / self.ground_speed_mps))
+
+        self.track_angle_deg = m.degrees(m.atan2(-velocity[1] / velocity[0]))
+
+        #north_mps, east_mps, down_mps = velocity
+        #self.gamma_deg = m.degrees(m.atan2(-down_mps, self.ground_speed_mps))
+        #self.track_angle_deg = m.degrees(m.atan2(east_mps, north_mps))
+
+        return self.ground_speed_mps, self.gamma_deg, self.track_angle_deg
+
+    def Euler_Angles(self) -> Vector:
+        """Return Euler angle rates [phi_dot, theta_dot, psi_dot] in rad/s."""
+        return self.Euler_Rates()
+
+    def Euler_Rates(self) -> Vector:
+        p, q, r = self.body_rates_radps[:, 0]
+        phi = m.radians(self.phi_deg)
+        theta = m.radians(self.theta_deg)
+        cos_theta = m.cos(theta)
+        if abs(cos_theta) < 1e-8:
+            raise ValueError("Euler angle rates are singular when pitch is ±90 degrees")
+
+        phi_dot = p + q * m.sin(phi) * m.tan(theta) + r * m.cos(phi) * m.tan(theta)
+        theta_dot = q * m.cos(phi) - r * m.sin(phi)
+        psi_dot = (q * m.sin(phi) + r * m.cos(phi)) / cos_theta
+        return np.array([[phi_dot], [theta_dot], [psi_dot]])
+
+    def Body_2_Earth(self, matrix: Vector) -> Vector:
+        """Rotate a vector from body axes to Earth NED axes."""
+        return self._body_to_earth_matrix() @ np.asarray(matrix, dtype=float).reshape((3, -1))
+
+    def Earth_2_Body(self, matrix: Vector) -> Vector:
+        """Rotate a vector from Earth NED axes to body axes."""
+        return self._body_to_earth_matrix().T @ np.asarray(matrix, dtype=float).reshape((3, -1))
+
+    def _body_to_earth_matrix(self) -> Vector:
+        phi = m.radians(self.phi_deg)
+        psi = m.radians(self.psi_deg)
+        theta = m.radians(self.theta_deg)
+
+        c = m.cos
+        s = m.sin
+        L_E_B = np.array([
+            [c(theta) * c(psi), s(phi) * s(theta) * c(psi) - c(phi) * s(psi), c(phi) * s(theta) * c(psi) + s(phi) * s(psi)],
+            [c(theta) * s(psi), c(phi) * c(psi) + s(phi) * s(theta) * s(psi), -s(phi) * c(psi) + c(phi) * s(theta) * s(psi)],
+            [-s(theta), s(phi) * c(theta), c(phi) * c(theta)],
+        ])
+        return L_E_B
+
+    def Integrator(self, variable: Vector, function) -> Vector:
+        """Advance a value by one Euler integration step using its derivative."""
+        return variable + function() * self.time_step_s
+
+    def Integrator_mid(self, function, a: float, b: float) -> float:
+        """Integrate a scalar function from a to b with the midpoint method."""
+        n = 100
+        delta_x = (b - a) / n
+        return sum(function((i + 0.5) * delta_x + a) * delta_x for i in range(n))
