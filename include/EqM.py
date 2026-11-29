@@ -5,26 +5,27 @@
 import math as m
 
 import numpy as np
+from numpy import linalg
 from numpy.typing import NDArray
 
 Vector = NDArray[np.float64]
 
+try:
+    from .config import CONFIG
+except ImportError:  # Also support importing atmosphere with include/ on sys.path.
+    from config import CONFIG
 
 class EqM:
     '''
     Equation of Motions Set
     '''
     def __init__(self,
-                 simulation_time: float,
                  mass_kg: float,
                  inertia_tensor_kgm2: Vector,
                  ground_forces_and_moments_N_Nm: Vector,
                  aero_forces_and_moments_N_Nm: Vector,
                  thrust_force_and_moments_N_Nm: Vector):
 
-        self.simulation_time_s = simulation_time
-        self.time_step_s = 0.1
-        self.time_s = 0.0
         self.g_mps2 = 9.80665
         if mass_kg <= 0:
             raise ValueError("mass_kg must be positive")
@@ -114,6 +115,40 @@ class EqM:
         ).reshape((3, 1))
         return forces / self.mass_kg - rotational_term
 
+    def Aero_Velocity(self, inertial_wind: Vector) -> Vector:
+        """Return body velocity expressed in Aerodynamic Frame (m/s)."""
+
+        wind_velocity_mps = self.Earth_2_Body(self.inertial_velocity_mps)
+        true_airspeed_vec = self.Body_Velocities() + wind_velocity_mps
+        
+        return true_airspeed_vec
+
+    def Aero_Angles(self, airspeed: Vector) -> tuple[float, float]:
+        '''
+        Calculates the angle of attack and sideslip angle.
+
+        Parameters
+        ----------
+        airspeed : Vector
+            Airspeed vector expressed in the wind frame [m/s].
+
+        Returns
+        -------
+        tuple[float, float]
+            - alpha : Angle of attack [deg].
+            - beta : Sideslip angle [deg].
+        '''
+
+        u_airspeed = airspeed[0]
+        v_airspeed = airspeed[1]
+        w_airspeed = airspeed[2]
+        
+        angle_of_attack = np.atan2(w_airspeed / u_airspeed)
+        sideslip_angle =  np.asin(v_airspeed / np.linalg.norm(airspeed))
+
+        return (m.degrees(angle_of_attack),
+                m.degrees(sideslip_angle))
+
     def Inertial_Data(self) -> Vector:
         """Return body velocity expressed in Earth NED axes (m/s)."""
 
@@ -140,15 +175,7 @@ class EqM:
 
         self.track_angle_deg = m.degrees(m.atan2(-velocity[1] / velocity[0]))
 
-        #north_mps, east_mps, down_mps = velocity
-        #self.gamma_deg = m.degrees(m.atan2(-down_mps, self.ground_speed_mps))
-        #self.track_angle_deg = m.degrees(m.atan2(east_mps, north_mps))
-
         return self.ground_speed_mps, self.gamma_deg, self.track_angle_deg
-
-    def Euler_Angles(self) -> Vector:
-        """Return Euler angle rates [phi_dot, theta_dot, psi_dot] in rad/s."""
-        return self.Euler_Rates()
 
     def Euler_Rates(self) -> Vector:
         p, q, r = self.body_rates_radps[:, 0]
@@ -184,13 +211,3 @@ class EqM:
             [-s(theta), s(phi) * c(theta), c(phi) * c(theta)],
         ])
         return L_E_B
-
-    def Integrator(self, variable: Vector, function) -> Vector:
-        """Advance a value by one Euler integration step using its derivative."""
-        return variable + function() * self.time_step_s
-
-    def Integrator_mid(self, function, a: float, b: float) -> float:
-        """Integrate a scalar function from a to b with the midpoint method."""
-        n = 100
-        delta_x = (b - a) / n
-        return sum(function((i + 0.5) * delta_x + a) * delta_x for i in range(n))

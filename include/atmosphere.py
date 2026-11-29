@@ -2,26 +2,32 @@
 # Author: Kaique Fernandes
 # Library: Atmosphere and Anenometry for FlightDynamics
 #========================
-import numpy as np
 import math as m
 
+try:
+    from .config import CONFIG
+except ImportError:  # Also support importing atmosphere with include/ on sys.path.
+    from config import CONFIG
 
-class atmosphere:
+
+class Atmos:
     '''
     atmosphere library defined after International Standard Atmosphere
     '''
-    def __init__(self, altitude: float):
-        # constant definition
-        self.R = 287
-        self.k = -0.0065 # K/m 
-        self.g = 9.80665 # m/s2
-        self.temperature_0_K = 288.15 # 
-        self.gama = 1.4 
-        self.pho_0 = 1.225 # kg/m at sea level
-        self.pressure_0 = 101325 # Pa
-        self.altitude = altitude
-        #self.true_airspeed = 100
-        self.alt_tropo = 11000.0
+    # International Standard Atmosphere constants and standard sea-level values.
+    R = 287.0  # J/(kg K)
+    k = -0.0065  # K/m
+    g = 9.80665  # m/s2
+    temperature_0_K = 288.15  # K
+    gama = 1.4
+    rho_0 = 1.225  # kg/m3
+    pressure_0 = 101325.0  # Pa
+    alt_tropo = 11000.0  # m
+
+    def __init__(self, altitude: float | None = None):
+        atmosphere_config = CONFIG.get("atmosphere", {})
+        configured_altitude = atmosphere_config.get("altitude_m", 0.0)
+        self.altitude = configured_altitude if altitude is None else altitude
 
         self.temperature_k = self.temperature()
         self.pressure_pa = self.pressure()
@@ -34,7 +40,8 @@ class atmosphere:
     def true_airspeed_2_calibrated(self, true_airspeed: float) -> float:
         self.dynamic_pressure = self.pressure_pa * (((self.gama - 1)/2 * (true_airspeed/self.sound_speed_mps)**2 + 1)**(self.gama/(self.gama - 1)) - 1)
 
-        return  (m.sqrt(2*340.262**2/(self.gama - 1) 
+        sea_level_sound_speed = m.sqrt(self.temperature_0_K * self.R * self.gama)
+        return  (m.sqrt(2*sea_level_sound_speed**2/(self.gama - 1)
                 *((self.dynamic_pressure/self.pressure_0 + 1)**((self.gama - 1)/self.gama)
                  - 1)))
 
