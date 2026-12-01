@@ -19,7 +19,7 @@ class Atmos:
     k = -0.0065  # K/m
     g = 9.80665  # m/s2
     temperature_0_K = 288.15  # K
-    gama = 1.4
+    gamma = 1.4
     rho_0 = 1.225  # kg/m3
     pressure_0 = 101325.0  # Pa
     alt_tropo = 11000.0  # m
@@ -37,13 +37,31 @@ class Atmos:
     def mach_number(self, true_airspeed: float) -> float:
         return (true_airspeed/self.sound_speed_mps)
 
-    def true_airspeed_2_calibrated(self, true_airspeed: float) -> float:
-        self.dynamic_pressure = self.pressure_pa * (((self.gama - 1)/2 * (true_airspeed/self.sound_speed_mps)**2 + 1)**(self.gama/(self.gama - 1)) - 1)
+    def true_airspeed_to_calibrated(self, true_airspeed: float) -> float:
 
-        sea_level_sound_speed = m.sqrt(self.temperature_0_K * self.R * self.gama)
-        return  (m.sqrt(2*sea_level_sound_speed**2/(self.gama - 1)
-                *((self.dynamic_pressure/self.pressure_0 + 1)**((self.gama - 1)/self.gama)
-                 - 1)))
+        gamma = self.gamma
+
+        # Local Mach number
+        mach = true_airspeed / self.sound_speed_mps
+
+        # Local impact pressure (compressible dynamic pressure)
+        impact_pressure = self.pressure_pa * (
+            (1 + (gamma - 1) / 2 * mach**2)
+            ** (gamma / (gamma - 1)) - 1
+        )
+
+        # Standard sea-level speed of sound
+        a0 = m.sqrt(gamma * self.R * self.temperature_0_K)
+
+        # Convert impact pressure to calibrated airspeed
+        cas = m.sqrt(
+            2 * a0**2 / (gamma - 1) * (
+                (1 + impact_pressure / self.pressure_0)
+                ** ((gamma - 1) / gamma) - 1
+            )
+        )
+
+        return cas
 
     def temperature(self) -> float:
         if self.altitude <= self.alt_tropo:
@@ -55,15 +73,15 @@ class Atmos:
         if self.altitude <= self.alt_tropo:
             return self.pressure_0 * (self.temperature_k/self.temperature_0_K) ** (-self.g / (self.R * self.k))
         else:
-            pressure_11 = atmosphere(self.alt_tropo).pressure_pa
+            pressure_11 = Atmos(self.alt_tropo).pressure_pa
             return pressure_11 * m.exp(-self.g / (self.R * self.temperature_k) * (self.altitude - self.alt_tropo))
 
     def sound_speed(self) -> float:
-        return (self.temperature_k * self.R * self.gama)**(1/2)
+        return (self.temperature_k * self.R * self.gamma)**(1/2)
     
     def air_density(self) -> float:
         return self.pressure_pa / (self.R * self.temperature_k)
 
 
 #if __name__ == "__main__":
-#    print(atmosphere(0))
+#    print(Atmos(0.0).true_airspeed_to_calibrated(100))

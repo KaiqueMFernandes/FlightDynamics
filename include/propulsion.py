@@ -10,12 +10,12 @@ from numpy.typing import NDArray
 
 Vector = NDArray[np.float64]
 
-from atmosphere import Atmos
-
 try:
     from .config import CONFIG
+    from .atmosphere import Atmos
 except ImportError:  # Also support importing atmosphere with include/ on sys.path.
     from config import CONFIG
+    from atmosphere import Atmos
 
 class Propulsion:
     '''
@@ -39,7 +39,7 @@ class Propulsion:
         self.zf_m = engine_config.get("zf_m")
 
         #self.tas_Atmos = Atmos.true_airspeed_2_calibrated(self.velocity)
-        self.rho = Atmos.air_density_kgpm3
+        self.rho = Atmos().air_density_kgpm3
 
     def thrust(self) -> Vector:
         val = (self.delta_T * self.T_max * 
