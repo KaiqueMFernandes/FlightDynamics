@@ -26,7 +26,9 @@ class EqM:
                  aero_forces_and_moments_N_Nm: Vector,
                  thrust_force_and_moments_N_Nm: Vector):
 
-        self.g_mps2 = 9.80665
+        #self.g_mps2 = 9.80665
+        aircraft_config = CONFIG.get("aircraft")
+        self.g_mps2 = aircraft_config.get("g")
         if mass_kg <= 0:
             raise ValueError("mass_kg must be positive")
         self.mass_kg = mass_kg

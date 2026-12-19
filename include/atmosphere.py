@@ -17,7 +17,7 @@ class Atmos:
     # International Standard Atmosphere constants and standard sea-level values.
     R = 287.0  # J/(kg K)
     k = -0.0065  # K/m
-    g = 9.80665  # m/s2
+    #g = 9.80665  # m/s2
     temperature_0_K = 288.15  # K
     gamma = 1.4
     rho_0 = 1.225  # kg/m3
@@ -28,6 +28,9 @@ class Atmos:
         atmosphere_config = CONFIG.get("atmosphere", {})
         configured_altitude = atmosphere_config.get("altitude_m", 0.0)
         self.altitude = configured_altitude if altitude is None else altitude
+
+        aircraft_config = CONFIG.get("aircraft")
+        self.g = aircraft_config.get("g")
 
         self.temperature_k = self.temperature()
         self.pressure_pa = self.pressure()

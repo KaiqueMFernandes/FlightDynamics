@@ -3,6 +3,7 @@
 # Library: Aerodynamics for FlightDynamics
 #========================
 import math as m
+from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
@@ -16,6 +17,25 @@ except ImportError:  # Also support importing with include/ on sys.path.
     from config import CONFIG
 
 Vector = NDArray[np.float64]
+
+
+@dataclass(frozen=True)
+class AeroState:
+    """Flight condition and control inputs for one aerodynamic calculation.
+
+    Angles and control deflections are in radians; angular rates are in rad/s.
+    """
+
+    true_airspeed_mps: float
+    alpha_rad: float = 0.0
+    beta_rad: float = 0.0
+    alpha_dot_radps: float = 0.0
+    elevator_rad: float = 0.0
+    aileron_rad: float = 0.0
+    rudder_rad: float = 0.0
+    p_radps: float = 0.0
+    q_radps: float = 0.0
+    r_radps: float = 0.0
 
 
 class Aero:
@@ -41,6 +61,9 @@ class Aero:
         self.wing_area_m2 = self._positive_config_value(aircraft, "S")
         self.mean_chord_m = self._positive_config_value(aircraft, "c")
         self.wing_span_m = self._positive_config_value(aircraft, "b")
+        self.y_cg = aircraft.get("y_cg")
+        self.z_cg = aircraft.get("z_cg")
+        self.x_cg_mac: float
 
         self.atmosphere = Atmos(altitude_m)
         self.altitude_m = self.atmosphere.altitude
@@ -51,8 +74,19 @@ class Aero:
         self.coefficients = {}
         self.stability_forces_N = np.zeros((3, 1))
         self.body_forces_N = np.zeros((3, 1))
+        self.stability_moments_Nm = np.zeros((3, 1))
         self.body_moments_Nm = np.zeros((3, 1))
-        self.aero_forces_and_moments_N_Nm = np.zeros((6, 1))
+        self.reference_forces_and_moments_N_Nm: Optional[Vector] = None
+        # Set only after the reference-point moment has been shifted to the CG.
+        self.aero_forces_and_moments_N_Nm: Optional[Vector] = None
+
+    def _dynamic_pressure(self, true_airspeed_mps: float) -> float:
+        return 0.5 * self.density_kgpm3 * true_airspeed_mps**2
+
+    def _qS(self, true_airspeed_mps: float) -> float:
+        self.dynamic_pressure_pa = self._dynamic_pressure(true_airspeed_mps)
+
+        return self.dynamic_pressure_pa * self.wing_area_m2
 
     @staticmethod
     def _positive_config_value(config: dict, key: str) -> float:
@@ -61,17 +95,7 @@ class Aero:
             raise ValueError(f"aircraft.{key} must be a positive finite number")
         return float(value)
 
-    def aerodynamic_coefficients(self,
-                                 true_airspeed_mps: float,
-                                 alpha_rad: float = 0.0,
-                                 beta_rad: float = 0.0,
-                                 alpha_dot_radps: float = 0.0,
-                                 elevator_rad: float = 0.0,
-                                 aileron_rad: float = 0.0,
-                                 rudder_rad: float = 0.0,
-                                 p_radps: float = 0.0,
-                                 q_radps: float = 0.0,
-                                 r_radps: float = 0.0) -> dict[str, float]:
+    def aerodynamic_coefficients(self, state: AeroState) -> dict[str, float]:
         """Calculate ``CL``, ``CD``, ``CY``, ``Cl``, ``Cm`` and ``Cn``.
 
         The configured derivatives are per radian for angular inputs. Rate
@@ -79,59 +103,59 @@ class Aero:
         ``q*c/(2V)`` and ``r*b/(2V)``. ``alpha_dot_radps`` is the time
         derivative of angle of attack, in rad/s.
         """
-        inputs = np.asarray([
-            true_airspeed_mps, alpha_rad, beta_rad, alpha_dot_radps,
-            elevator_rad, aileron_rad, rudder_rad, p_radps, q_radps, r_radps,
-        ], dtype=float)
+        if not isinstance(state, AeroState):
+            raise TypeError("state must be an AeroState instance")
+
+        inputs = np.asarray(list(vars(state).values()), dtype=float)
         if not np.all(np.isfinite(inputs)):
             raise ValueError("Airspeed, angles, control inputs and rates must be finite")
-        if true_airspeed_mps <= 0:
+        if state.true_airspeed_mps <= 0:
             raise ValueError("true_airspeed_mps must be positive")
 
         c = self.aerodynamic_data
-        longitudinal_rate = self.mean_chord_m / (2.0 * true_airspeed_mps)
-        lateral_rate = self.wing_span_m / (2.0 * true_airspeed_mps)
+        longitudinal_rate = self.mean_chord_m / (2.0 * state.true_airspeed_mps)
+        lateral_rate = self.wing_span_m / (2.0 * state.true_airspeed_mps)
 
         coefficients = {
             "CL": (
                 c.get("CL0", 0.0)
-                + c.get("CL_alpha", 0.0) * alpha_rad
-                + c.get("CL_elev", 0.0) * elevator_rad
-                + c.get("CL_AlphaDot", 0.0) * longitudinal_rate * alpha_dot_radps
-                + c.get("CL_q", 0.0) * longitudinal_rate * q_radps
+                + c.get("CL_alpha", 0.0) * state.alpha_rad
+                + c.get("CL_elev", 0.0) * state.elevator_rad
+                + c.get("CL_AlphaDot", 0.0) * longitudinal_rate * state.alpha_dot_radps
+                + c.get("CL_q", 0.0) * longitudinal_rate * state.q_radps
             ),
             "CD": (
                 c.get("CD0", 0.0)
-                + c.get("CD_alpha", 0.0) * alpha_rad
-                + c.get("CD_elev", 0.0) * elevator_rad
+                + c.get("CD_alpha", 0.0) * state.alpha_rad
+                + c.get("CD_elev", 0.0) * state.elevator_rad
             ),
             "CY": (
-                c.get("CY_beta", 0.0) * beta_rad
-                + c.get("CY_rud", 0.0) * rudder_rad
-                + c.get("CY_ail", 0.0) * aileron_rad
-                + c.get("CY_p", 0.0) * lateral_rate * p_radps
-                + c.get("CY_r", 0.0) * lateral_rate * r_radps
+                c.get("CY_beta", 0.0) * state.beta_rad
+                + c.get("CY_rud", 0.0) * state.rudder_rad
+                + c.get("CY_ail", 0.0) * state.aileron_rad
+                + c.get("CY_p", 0.0) * lateral_rate * state.p_radps
+                + c.get("CY_r", 0.0) * lateral_rate * state.r_radps
             ),
             "Cl": (
-                c.get("Cl_beta", 0.0) * beta_rad
-                + c.get("Cl_rud", 0.0) * rudder_rad
-                + c.get("Cl_ail", 0.0) * aileron_rad
-                + c.get("Cl_p", 0.0) * lateral_rate * p_radps
-                + c.get("Cl_r", 0.0) * lateral_rate * r_radps
+                c.get("Cl_beta", 0.0) * state.beta_rad
+                + c.get("Cl_rud", 0.0) * state.rudder_rad
+                + c.get("Cl_ail", 0.0) * state.aileron_rad
+                + c.get("Cl_p", 0.0) * lateral_rate * state.p_radps
+                + c.get("Cl_r", 0.0) * lateral_rate * state.r_radps
             ),
             "Cm": (
                 c.get("Cm0", 0.0)
-                + c.get("Cm_alpha", 0.0) * alpha_rad
-                + c.get("Cm_elev", 0.0) * elevator_rad
-                + c.get("Cm_AlphaDot", 0.0) * longitudinal_rate * alpha_dot_radps
-                + c.get("Cm_q", 0.0) * longitudinal_rate * q_radps
+                + c.get("Cm_alpha", 0.0) * state.alpha_rad
+                + c.get("Cm_elev", 0.0) * state.elevator_rad
+                + c.get("Cm_AlphaDot", 0.0) * longitudinal_rate * state.alpha_dot_radps
+                + c.get("Cm_q", 0.0) * longitudinal_rate * state.q_radps
             ),
             "Cn": (
-                c.get("Cn_beta", 0.0) * beta_rad
-                + c.get("Cn_rud", 0.0) * rudder_rad
-                + c.get("Cn_ail", 0.0) * aileron_rad
-                + c.get("Cn_p", 0.0) * lateral_rate * p_radps
-                + c.get("Cn_r", 0.0) * lateral_rate * r_radps
+                c.get("Cn_beta", 0.0) * state.beta_rad
+                + c.get("Cn_rud", 0.0) * state.rudder_rad
+                + c.get("Cn_ail", 0.0) * state.aileron_rad
+                + c.get("Cn_p", 0.0) * lateral_rate * state.p_radps
+                + c.get("Cn_r", 0.0) * lateral_rate * state.r_radps
             ),
         }
         self.coefficients = coefficients
@@ -148,35 +172,17 @@ class Aero:
             [sine, 0.0, cosine],
         ])
 
-    def forces_and_moments(self,
-                           true_airspeed_mps: float,
-                           alpha_rad: float = 0.0,
-                           beta_rad: float = 0.0,
-                           alpha_dot_radps: float = 0.0,
-                           elevator_rad: float = 0.0,
-                           aileron_rad: float = 0.0,
-                           rudder_rad: float = 0.0,
-                           p_radps: float = 0.0,
-                           q_radps: float = 0.0,
-                           r_radps: float = 0.0) -> Vector:
-        """Calculate aerodynamic body forces and moments as a ``(6, 1)`` array."""
-        coefficients = self.aerodynamic_coefficients(
-            true_airspeed_mps=true_airspeed_mps,
-            alpha_rad=alpha_rad,
-            beta_rad=beta_rad,
-            alpha_dot_radps=alpha_dot_radps,
-            elevator_rad=elevator_rad,
-            aileron_rad=aileron_rad,
-            rudder_rad=rudder_rad,
-            p_radps=p_radps,
-            q_radps=q_radps,
-            r_radps=r_radps,
-        )
+    def forces_and_moments(self, state: AeroState) -> Vector:
+        """Calculate forces and moments about the quarter-chord reference.
 
-        self.dynamic_pressure_pa = (
-            0.5 * self.density_kgpm3 * true_airspeed_mps**2
-        )
-        qS = self.dynamic_pressure_pa * self.wing_area_m2
+        This caches the uncorrected result in
+        ``reference_forces_and_moments_N_Nm`` and invalidates the final CG
+        result. Call :meth:`correct_moments_for_cg` to create the value for
+        ``aero_forces_and_moments_N_Nm``.
+        """
+        coefficients = self.aerodynamic_coefficients(state)
+
+        qS = self._qS(state.true_airspeed_mps)
 
         # Stability-axis force signs with body z positive down: drag is -x,
         # lift is -z. Positive CY is along the positive y axis.
@@ -185,17 +191,40 @@ class Aero:
             [coefficients["CY"]],
             [-coefficients["CL"]],
         ])
-        stability_to_body = self.stability_to_body_matrix(alpha_rad)
+        stability_to_body = self.stability_to_body_matrix(state.alpha_rad)
         self.body_forces_N = stability_to_body @ self.stability_forces_N
 
-        self.body_moments_Nm = qS * np.array([
+        self.stability_moments_N = qS * np.array([
             [self.wing_span_m * coefficients["Cl"]],
             [self.mean_chord_m * coefficients["Cm"]],
             [self.wing_span_m * coefficients["Cn"]],
         ])
+        self.body_moments_Nm = stability_to_body @ self.stability_moments_N
 
-        self.aero_forces_and_moments_N_Nm = np.vstack((
+        self.reference_forces_and_moments_N_Nm = np.vstack((
             self.body_forces_N,
             self.body_moments_Nm,
         ))
-        return self.aero_forces_and_moments_N_Nm.copy()
+        self.aero_forces_and_moments_N_Nm = None
+        return self.reference_forces_and_moments_N_Nm.copy()
+
+    def corrected_moments_for_cg(self, x_cg: float) -> Vector:
+        """
+        corrects moments based on cg_reference calculated (25% cg) and forces
+        """
+        if self.reference_forces_and_moments_N_Nm is None:
+            raise RuntimeError("Call forces_and_moments(state) before CG correction")
+
+        X, Y, Z = self.reference_forces_and_moments_N_Nm[:3,0]
+
+        corrected = self.reference_forces_and_moments_N_Nm.copy()
+        delta_x_cg = (x_cg - 0.25) * self.mean_chord_m
+
+        moment_correction = np.array([
+            [-Y * self.z_cg - Z * self.y_cg],
+            [X * self.z_cg - Z * delta_x_cg],
+            [Y * delta_x_cg + X * self.y_cg]
+        ])
+        corrected[3:, 0] += moment_correction
+        self.aero_forces_and_moments_N_Nm = corrected
+        return corrected.copy()
