@@ -13,14 +13,16 @@ class Utilities:
     '''
     Class containing tools and functions to be utilized
     '''
-    def __init__(self):
-        pass
+    #def __init__(self):
+    #    pass
 
-    def Integrator(self, variable: Vector, function) -> Vector:
+    @staticmethod
+    def Euler_Integrator(current: Vector, derivative: Vector, time_step_s: float) -> Vector:
         """Advance a value by one Euler integration step using its derivative."""
-        return variable + function() * self.time_step_s
+        return current + derivative * time_step_s
 
-    def Integrator_mid(self, function, a: float, b: float) -> float:
+    @staticmethod
+    def Integrator_mid(function, a: float, b: float) -> float:
         """Integrate a scalar function from a to b with the midpoint method."""
         n = 100
         delta_x = (b - a) / n

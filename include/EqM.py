@@ -101,7 +101,7 @@ class EqM:
         # Body axes use x forward, y right, z down. Load factor is expressed in g.
         return self.external_forces_N_body / (self.mass_kg * self.g_mps2)
 
-    def Body_Rates(self) -> Vector:
+    def Body_Rates_dot(self) -> Vector:
         """Return body angular acceleration [p_dot, q_dot, r_dot] in rad/s²."""
         moments = self.External_forces_and_moments()[1]
         rates = self.body_rates_radps[:, 0]
@@ -109,7 +109,7 @@ class EqM:
         gyroscopic_moment = np.cross(rates, angular_momentum).reshape((3, 1))
         return np.linalg.solve(self.inertia_tensor_kgm2, moments - gyroscopic_moment)
 
-    def Body_Velocities(self) -> Vector:
+    def Body_Trans_Acc(self) -> Vector:
         """Return body translational acceleration [u_dot, v_dot, w_dot] in m/s²."""
         forces = self.External_forces_and_moments()[0]
         rotational_term = np.cross(
@@ -117,13 +117,12 @@ class EqM:
         ).reshape((3, 1))
         return forces / self.mass_kg - rotational_term
 
-    def Aero_Velocity(self, inertial_wind: Vector) -> Vector:
-        """Return body velocity expressed in Aerodynamic Frame (m/s)."""
-
-        wind_velocity_mps = self.Earth_2_Body(self.inertial_velocity_mps)
-        true_airspeed_vec = self.Body_Velocities() + wind_velocity_mps
-        
-        return true_airspeed_vec
+    #def Aero_Velocity(self, inertial_wind: Vector) -> Vector:
+    def Aero_Velocity(self, inertial_wind_mps: Vector) -> Vector:
+        """Return aircraft velocity relative to the air in body axes (m/s)."""
+        wind_inertial = np.asarray(inertial_wind_mps, dtype=float).reshape((3, 1))
+        wind_body = self.Earth_2_Body(wind_inertial)
+        return self.body_velocities_mps - wind_body
 
     def Aero_Angles(self, airspeed: Vector) -> tuple[float, float]:
         '''
@@ -141,15 +140,17 @@ class EqM:
             - beta : Sideslip angle [deg].
         '''
 
-        u_airspeed = airspeed[0]
-        v_airspeed = airspeed[1]
-        w_airspeed = airspeed[2]
-        
-        angle_of_attack = np.atan2(w_airspeed / u_airspeed)
-        sideslip_angle =  np.asin(v_airspeed / np.linalg.norm(airspeed))
+        velocity = np.asarray(airspeed, dtype=float).reshape(3)
+        u_airspeed, v_airspeed, w_airspeed = velocity
+        speed = np.linalg.norm(velocity)
+        if speed <= 0.0:
+            raise ValueError("airspeed must be positive to calculate aerodynamic angles")
 
-        return (m.degrees(angle_of_attack),
-                m.degrees(sideslip_angle))
+        angle_of_attack_deg = m.degrees(m.atan2(w_airspeed, u_airspeed))
+        sideslip_angle_deg = m.degrees(
+            m.asin(float(np.clip(v_airspeed / speed, -1.0, 1.0)))
+        )
+        return angle_of_attack_deg, sideslip_angle_deg
 
     def Inertial_Data(self) -> Vector:
         """Return body velocity expressed in Earth NED axes (m/s)."""
@@ -173,13 +174,13 @@ class EqM:
 
         velocity = self.Body_2_Earth(self.body_velocities_mps)[:, 0]
         self.ground_speed_mps = (velocity[0]**2 + velocity[1]**2)**0.5
-        self.gamma_deg = m.degrees(m.atan2(-velocity[1] / self.ground_speed_mps))
-
-        self.track_angle_deg = m.degrees(m.atan2(-velocity[1] / velocity[0]))
+        self.gamma_deg = m.degrees(m.atan2(-velocity[2], self.ground_speed_mps))
+        self.track_angle_deg = m.degrees(m.atan2(velocity[1], velocity[0]))
 
         return self.ground_speed_mps, self.gamma_deg, self.track_angle_deg
 
     def Euler_Rates(self) -> Vector:
+        """Return Euler angle rates [phi_dot, theta_dot, psi_dot] in deg/s."""
         p, q, r = self.body_rates_radps[:, 0]
         phi = m.radians(self.phi_deg)
         theta = m.radians(self.theta_deg)
@@ -190,7 +191,7 @@ class EqM:
         phi_dot = p + q * m.sin(phi) * m.tan(theta) + r * m.cos(phi) * m.tan(theta)
         theta_dot = q * m.cos(phi) - r * m.sin(phi)
         psi_dot = (q * m.sin(phi) + r * m.cos(phi)) / cos_theta
-        return np.array([[phi_dot], [theta_dot], [psi_dot]])
+        return np.degrees(np.array([[phi_dot], [theta_dot], [psi_dot]]))
 
     def Body_2_Earth(self, matrix: Vector) -> Vector:
         """Rotate a vector from body axes to Earth NED axes."""
@@ -207,9 +208,9 @@ class EqM:
 
         c = m.cos
         s = m.sin
-        L_E_B = np.array([
+        L_B_E = np.array([
             [c(theta) * c(psi), s(phi) * s(theta) * c(psi) - c(phi) * s(psi), c(phi) * s(theta) * c(psi) + s(phi) * s(psi)],
             [c(theta) * s(psi), c(phi) * c(psi) + s(phi) * s(theta) * s(psi), -s(phi) * c(psi) + c(phi) * s(theta) * s(psi)],
             [-s(theta), s(phi) * c(theta), c(phi) * c(theta)],
         ])
-        return L_E_B
+        return L_B_E

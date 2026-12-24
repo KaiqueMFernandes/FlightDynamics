@@ -49,4 +49,4 @@ class EquationOfMotionTests(unittest.TestCase):
         np.testing.assert_allclose(load_factor, [[0.0], [0.0], [1.0]])
 
     def test_zero_body_rates_have_zero_angular_acceleration(self):
-        np.testing.assert_allclose(make_eqm().Body_Rates(), np.zeros((3, 1)))
+        np.testing.assert_allclose(make_eqm().Body_Rates_dot(), np.zeros((3, 1)))

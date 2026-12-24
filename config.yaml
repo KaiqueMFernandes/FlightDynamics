@@ -2,6 +2,14 @@
 simulation:
   time_step: 0.01 # s
   simulation_time: 10.0 # s
+  initial_body_velocities_mps: [200.0, 0.0, 0.0] # m/s, body axes
+  initial_body_rates_radps: [0.0, 0.0, 0.0] # rad/s
+  initial_euler_angles_deg: [0.0, 0.0, 0.0] # [phi, theta, psi]
+  initial_position_m: [0.0, 0.0, 0.0] # m, Earth NED
+  throttle: 0.0 # 0 to 1
+  elevator_deg: 0.0
+  aileron_deg: 0.0
+  rudder_deg: 0.0
 
 # Mass & Aircraft properties
 aircraft:
@@ -11,6 +19,7 @@ aircraft:
   Ixz: 23000.0 # kg.m2
   y_cg: 0.0 # m (+ is to the right of reference plane)
   z_cg: -0.4 # m (+ is below the reference plane)
+  x_cg_mac: 0.25 # CG fraction of mean aerodynamic chord from its leading edge; set aircraft value
   g: 9.80665 # m/s2
   S: 45.0 # Wing area, m2
   c: 2.5 # Mean aerodynamic chord, m
