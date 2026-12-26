@@ -69,17 +69,17 @@ class AerodynamicsTests(unittest.TestCase):
         qS = 0.5 * self.aero.density_kgpm3 * self.speed_mps**2 * self.aero.wing_area_m2
 
         self.assertEqual(result.shape, (6, 1))
-        self.assertAlmostEqual(result[0, 0], qS * (
+        self.assertAlmostEqual(result[0], qS * (
             -coefficients["CD"] * math.cos(alpha)
             + coefficients["CL"] * math.sin(alpha)
         ))
-        self.assertAlmostEqual(result[1, 0], 0.0)
-        self.assertAlmostEqual(result[2, 0], qS * (
+        self.assertAlmostEqual(result[1], 0.0)
+        self.assertAlmostEqual(result[2], qS * (
             -coefficients["CD"] * math.sin(alpha)
             - coefficients["CL"] * math.cos(alpha)
         ))
         self.assertAlmostEqual(
-            result[4, 0], qS * self.aero.mean_chord_m * coefficients["Cm"]
+            result[4], qS * self.aero.mean_chord_m * coefficients["Cm"]
         )
 
     def test_rejects_nonpositive_true_airspeed(self):
@@ -99,9 +99,9 @@ class AerodynamicsTests(unittest.TestCase):
 
         np.testing.assert_allclose(corrected[:3], reference_result[:3])
         np.testing.assert_allclose(
-            corrected[3:, 0],
-            reference_result[3:, 0]
-            + np.cross(cg_to_reference_m, reference_result[:3, 0]),
+            corrected,
+            reference_result
+            + np.cross(cg_to_reference_m, reference_result),
         )
         np.testing.assert_array_equal(self.aero.aero_forces_and_moments_N_Nm, corrected)
 

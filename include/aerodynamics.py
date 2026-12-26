@@ -54,11 +54,9 @@ class Aero:
     """
 
     def __init__(self,
-                 simulation_time: Optional[float] = None,
-                 altitude_m: Optional[float] = None):
+                 altitude_m: float):
         aircraft = CONFIG.get("aircraft", {})
         self.aerodynamic_data = CONFIG.get("aerodynamics", {})
-        self.simulation_time_s = simulation_time
 
         self.wing_area_m2 = self._positive_config_value(aircraft, "S")
         self.mean_chord_m = self._positive_config_value(aircraft, "c")

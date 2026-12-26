@@ -82,7 +82,7 @@ atmosphere:
   altitude_m: 0.0 # Initial altitude above sea level, m
 
 # Trim mode: 1 solves a symmetric longitudinal steady-flight condition.
-trimming: 1
+trimming: 0
 trim:
   # Options: level_cruise, pitch_specified_climb
   scenario: level_cruise
