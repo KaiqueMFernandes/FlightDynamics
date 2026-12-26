@@ -1,0 +1,20 @@
+trim:
+  scenario: level_cruise
+  altitude_m: 1000.0
+  true_airspeed_mps: 100.0
+  alpha_deg: -1.3704351286
+  beta_deg: 0.0
+  phi_deg: 0.0
+  theta_deg: -1.3704351286
+  psi_deg: 0.0
+  elevator_deg: 2.0187058286
+  aileron_deg: 0.0
+  rudder_deg: 0.0
+  throttle: 0.0810053700
+  residuals:
+    u_dot_mps2: 1.8189894035e-15
+    w_dot_mps2: 2.6034285838e-14
+    q_dot_radps2: -1.5619582922e-15
+  converged: true
+  message: "`gtol` termination condition is satisfied."
+  function_evaluations: 9
