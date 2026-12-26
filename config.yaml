@@ -84,9 +84,12 @@ atmosphere:
 # Trim mode: 1 solves a symmetric longitudinal steady-flight condition.
 trimming: 1
 trim:
+  # Options: level_cruise, pitch_specified_climb
+  scenario: level_cruise
   altitude_m: 1000.0
   true_airspeed_mps: 100.0
-  pitch_angle_deg: null
+  # Used only by pitch_specified_climb; pitch is solved from alpha in level_cruise.
+  pitch_angle_deg: 5.0
   heading_deg: 0.0
   initial_guess:
     alpha_deg: 3.0
@@ -97,4 +100,4 @@ trim:
     elevator_deg: [-25.0, 25.0]
     throttle: [0.0, 1.0]
   residual_tolerance: 1.0e-7
-  max_iterations: 50
+  max_function_evaluations: 200

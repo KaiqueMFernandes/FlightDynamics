@@ -128,7 +128,7 @@ class EqM:
 
     def Body_Rates_dot(self) -> Vector:
         """Return body angular acceleration [p_dot, q_dot, r_dot] in rad/s²."""
-        moments = self.External_forces_and_moments()[:3]
+        moments = self.External_forces_and_moments()[1]
         rates = self.body_rates_radps
         angular_momentum = (self.inertia_tensor_kgm2 @ self.body_rates_radps)
         gyroscopic_moment = np.cross(rates, angular_momentum)
@@ -145,7 +145,7 @@ class EqM:
     #def Aero_Velocity(self, inertial_wind: Vector) -> Vector:
     def Aero_Velocity(self, inertial_wind_mps: Vector) -> Vector:
         """Return aircraft velocity relative to the air in body axes (m/s)."""
-        wind_inertial = np.asarray(inertial_wind_mps, dtype=float).reshape((3, 1))
+        wind_inertial = np.asarray(inertial_wind_mps, dtype=float)
         wind_body = self.Earth_2_Body(wind_inertial)
         return self.body_velocities_mps - wind_body
 
@@ -197,7 +197,7 @@ class EqM:
     def Trajectory_Data(self) -> tuple[float, float, float]:
         """Update and return horizontal speed, flight path angle, and track angle."""
 
-        velocity = self.Body_2_Earth(self.body_velocities_mps)[:, 0]
+        velocity = self.Body_2_Earth(self.body_velocities_mps)
         self.ground_speed_mps = (velocity[0]**2 + velocity[1]**2)**0.5
         self.gamma_deg = m.degrees(m.atan2(-velocity[2], self.ground_speed_mps))
         self.track_angle_deg = m.degrees(m.atan2(velocity[1], velocity[0]))
@@ -206,7 +206,7 @@ class EqM:
 
     def Euler_Rates(self) -> Vector:
         """Return Euler angle rates [phi_dot, theta_dot, psi_dot] in deg/s."""
-        p, q, r = self.body_rates_radps[:, 0]
+        p, q, r = self.body_rates_radps
         phi = m.radians(self.phi_deg)
         theta = m.radians(self.theta_deg)
         cos_theta = m.cos(theta)
