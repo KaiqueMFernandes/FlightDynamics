@@ -199,21 +199,21 @@ class Aero:
         # Stability-axis force signs with body z positive down: drag is -x,
         # lift is -z. Positive CY is along the positive y axis.
         self.stability_forces_N = qS * np.array([
-            [-coefficients["CD"]],
-            [coefficients["CY"]],
-            [-coefficients["CL"]],
+            -coefficients["CD"],
+            coefficients["CY"],
+            -coefficients["CL"],
         ])
         stability_to_body = self.stability_to_body_matrix(state.alpha_deg)
         self.body_forces_N = stability_to_body @ self.stability_forces_N
 
         self.stability_moments_N = qS * np.array([
-            [self.wing_span_m * coefficients["Cl"]],
-            [self.mean_chord_m * coefficients["Cm"]],
-            [self.wing_span_m * coefficients["Cn"]],
+            self.wing_span_m * coefficients["Cl"],
+            self.mean_chord_m * coefficients["Cm"],
+            self.wing_span_m * coefficients["Cn"],
         ])
         self.body_moments_Nm = stability_to_body @ self.stability_moments_N
 
-        self.reference_forces_and_moments_N_Nm = np.vstack((
+        self.reference_forces_and_moments_N_Nm = np.concatenate((
             self.body_forces_N,
             self.body_moments_Nm,
         ))
@@ -230,18 +230,19 @@ class Aero:
         #if x_cg is None:
         #    x_cg = self.x_cg_mac
         #if not np.isfinite(x_cg):
-        #    raise ValueError("x_cg must be a finite fraction of mean aerodynamic chord")
+        #    raise ValueError("x_cg must be a finite fractio
+        # n of mean aerodynamic chord")
 
-        X, Y, Z = self.reference_forces_and_moments_N_Nm[:3,0]
+        X, Y, Z = self.reference_forces_and_moments_N_Nm[:3]
 
         corrected = self.reference_forces_and_moments_N_Nm.copy()
         delta_x_cg = (x_cg - 0.25) * self.mean_chord_m
 
         moment_correction = np.array([
-            [-Y * self.z_cg - Z * self.y_cg],
-            [X * self.z_cg - Z * delta_x_cg],
-            [Y * delta_x_cg + X * self.y_cg]
+            -Y * self.z_cg - Z * self.y_cg,
+            X * self.z_cg - Z * delta_x_cg,
+            Y * delta_x_cg + X * self.y_cg
         ])
-        corrected[3:, 0] += moment_correction
+        corrected[3:] += moment_correction
         self.aero_forces_and_moments_N_Nm = corrected
         return corrected.copy()

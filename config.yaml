@@ -2,14 +2,6 @@
 simulation:
   time_step: 0.01 # s
   simulation_time: 10.0 # s
-  initial_body_velocities_mps: [200.0, 0.0, 0.0] # m/s, body axes
-  initial_body_rates_radps: [0.0, 0.0, 0.0] # rad/s
-  initial_euler_angles_deg: [0.0, 0.0, 0.0] # [phi, theta, psi]
-  initial_position_m: [0.0, 0.0, 0.0] # m, Earth NED
-  throttle: 0.0 # 0 to 1
-  elevator_deg: 0.0
-  aileron_deg: 0.0
-  rudder_deg: 0.0
 
 # Mass & Aircraft properties
 aircraft:
@@ -89,5 +81,20 @@ inertial_wind:
 atmosphere:
   altitude_m: 0.0 # Initial altitude above sea level, m
 
-# Trimming
-trimming: 0
+# Trim mode: 1 solves a symmetric longitudinal steady-flight condition.
+trimming: 1
+trim:
+  altitude_m: 1000.0
+  true_airspeed_mps: 100.0
+  pitch_angle_deg: null
+  heading_deg: 0.0
+  initial_guess:
+    alpha_deg: 3.0
+    elevator_deg: 0.0
+    throttle: 0.5
+  bounds:
+    alpha_deg: [-15.0, 20.0]
+    elevator_deg: [-25.0, 25.0]
+    throttle: [0.0, 1.0]
+  residual_tolerance: 1.0e-7
+  max_iterations: 50

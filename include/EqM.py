@@ -32,11 +32,9 @@ class EqM:
         if mass_kg <= 0:
             raise ValueError("mass_kg must be positive")
         self.mass_kg = mass_kg
-        self.weight_N = np.array([[0.0], [0.0], [self.mass_kg * self.g_mps2]])
+        self.weight_N = np.array([0.0, 0.0, self.mass_kg * self.g_mps2])
 
         inertia_tensor = np.asarray(inertia_tensor_kgm2, dtype=float)
-        if inertia_tensor.shape == (3,):
-            inertia_tensor = np.diag(inertia_tensor)
         if inertia_tensor.shape != (3, 3):
             raise ValueError("inertia_tensor_kgm2 must contain three principal moments or be a 3x3 tensor")
         if not np.allclose(inertia_tensor, inertia_tensor.T):
@@ -52,30 +50,57 @@ class EqM:
         self.p_radps = 0.0
         self.q_radps = 0.0
         self.r_radps = 0.0
-        self.body_rates_radps = np.array([[self.p_radps], [self.q_radps], [self.r_radps]])
+        self.body_rates_radps = np.array([self.p_radps, self.q_radps, self.r_radps])
 
         self.u_mps = 0.0
         self.v_mps = 0.0
         self.w_mps = 0.0
-        self.body_velocities_mps = np.array([[self.u_mps], [self.v_mps], [self.w_mps]])
+        self.body_velocities_mps = np.array([self.u_mps, self.v_mps, self.w_mps])
 
         self.theta_deg = 0.0
         self.psi_deg = 0.0
         self.phi_deg = 0.0
         # Euler angle order is roll (phi), pitch (theta), yaw (psi).
-        self.euler_angles_deg = np.array([[self.phi_deg], [self.theta_deg], [self.psi_deg]])
+        self.euler_angles_deg = np.array([self.phi_deg, self.theta_deg, self.psi_deg])
 
         self.x_m = 0.0
         self.y_m = 0.0
         self.z_m = 0.0
-        self.position_m = np.array([[self.x_m], [self.y_m], [self.z_m]])
+        self.position_m = np.array([self.x_m, self.y_m, self.z_m])
+
+    def set_state(self,
+                  body_velocities_mps: Vector,
+                  body_rates_radps: Vector,
+                  euler_angles_deg: Vector,
+                  position_m: Vector | None = None) -> None:
+        """Set the current aircraft state using the public units of this model."""
+        self.body_velocities_mps = self._three_vector(
+            body_velocities_mps, "body_velocities_mps"
+        )
+        self.body_rates_radps = self._three_vector(body_rates_radps, "body_rates_radps")
+        self.euler_angles_deg = self._three_vector(euler_angles_deg, "euler_angles_deg")
+        self.phi_deg, self.theta_deg, self.psi_deg = self.euler_angles_deg
+
+        if position_m is not None:
+            self.position_m = self._three_vector(position_m, "position_m")
+            self.x_m, self.y_m, self.z_m = self.position_m
+
+        self.p_radps, self.q_radps, self.r_radps = self.body_rates_radps
+        self.u_mps, self.v_mps, self.w_mps = self.body_velocities_mps
+
+    @staticmethod
+    def _three_vector(values: Vector, name: str) -> Vector:
+        vector = np.asarray(values, dtype=float).reshape(-1)
+        if vector.size != 3 or not np.all(np.isfinite(vector)):
+            raise ValueError(f"{name} must contain three finite values")
+        return vector.reshape((3,))
 
     @staticmethod
     def _force_moment_vector(values: Vector) -> Vector:
         values = np.asarray(values, dtype=float).reshape(-1)
         if values.size != 6:
             raise ValueError("force and moment inputs must contain [Fx, Fy, Fz, Mx, My, Mz]")
-        return values.reshape((6, 1))
+        return values.reshape((6,))
 
     def External_forces_and_moments(self) -> tuple[Vector, Vector, Vector]:
         # Weight is defined in Earth NED axes; rotate it into body axes before summing.
@@ -103,18 +128,18 @@ class EqM:
 
     def Body_Rates_dot(self) -> Vector:
         """Return body angular acceleration [p_dot, q_dot, r_dot] in rad/s²."""
-        moments = self.External_forces_and_moments()[1]
-        rates = self.body_rates_radps[:, 0]
-        angular_momentum = (self.inertia_tensor_kgm2 @ self.body_rates_radps)[:, 0]
-        gyroscopic_moment = np.cross(rates, angular_momentum).reshape((3, 1))
+        moments = self.External_forces_and_moments()[:3]
+        rates = self.body_rates_radps
+        angular_momentum = (self.inertia_tensor_kgm2 @ self.body_rates_radps)
+        gyroscopic_moment = np.cross(rates, angular_momentum)
         return np.linalg.solve(self.inertia_tensor_kgm2, moments - gyroscopic_moment)
 
     def Body_Trans_Acc(self) -> Vector:
         """Return body translational acceleration [u_dot, v_dot, w_dot] in m/s²."""
         forces = self.External_forces_and_moments()[0]
         rotational_term = np.cross(
-            self.body_rates_radps[:, 0], self.body_velocities_mps[:, 0]
-        ).reshape((3, 1))
+            self.body_rates_radps, self.body_velocities_mps
+        )
         return forces / self.mass_kg - rotational_term
 
     #def Aero_Velocity(self, inertial_wind: Vector) -> Vector:
@@ -195,11 +220,21 @@ class EqM:
 
     def Body_2_Earth(self, matrix: Vector) -> Vector:
         """Rotate a vector from body axes to Earth NED axes."""
-        return self._body_to_earth_matrix() @ np.asarray(matrix, dtype=float).reshape((3, -1))
+        vector = np.asarray(matrix, dtype=float).reshape(-1)
+    
+        if vector.shape != (3,):
+            raise ValueError(f"Expected a 3D vector, got shape {vector.shape}")
+    
+        return self._body_to_earth_matrix() @ vector
 
     def Earth_2_Body(self, matrix: Vector) -> Vector:
         """Rotate a vector from Earth NED axes to body axes."""
-        return self._body_to_earth_matrix().T @ np.asarray(matrix, dtype=float).reshape((3, -1))
+        vector = np.asarray(matrix, dtype=float).reshape(-1)
+
+        if vector.shape != (3,):
+            raise ValueError(f"Expected a 3D vector, got shape {vector.shape}")
+
+        return self._body_to_earth_matrix().T @ vector
 
     def _body_to_earth_matrix(self) -> Vector:
         phi = m.radians(self.phi_deg)

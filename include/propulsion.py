@@ -67,11 +67,11 @@ class Propulsion:
 
         angle_rad = m.radians(self.thrust_angle)
         force_body = np.array([
-            [thrust * m.cos(angle_rad)],
-            [0.0],
-            [thrust * m.sin(angle_rad)],
+            thrust * m.cos(angle_rad),
+            0.0,
+            thrust * m.sin(angle_rad),
         ])
         engine_arm_body = np.array([self.xf_m, 0.0, self.zf_m])
-        moment_body = np.cross(engine_arm_body, force_body[:, 0]).reshape((3, 1))
+        moment_body = np.cross(engine_arm_body, force_body)
 
-        return np.vstack((force_body, moment_body))
+        return np.concatenate((force_body, moment_body))
