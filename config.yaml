@@ -2,6 +2,7 @@
 simulation:
   time_step: 0.01 # s
   simulation_time: 10.0 # s
+  control_input_file: inputs/controls.csv # zero-order-held changes from trim controls
 
 # Mass & Aircraft properties
 aircraft:

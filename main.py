@@ -2,9 +2,12 @@
 # Author: Kaique Fernandes
 # Library: FlightDynamics entry point
 #========================
-from include.config import CONFIG, TRIM
+from dataclasses import asdict
+
+from include.config import CONFIG
 from include.trim import TrimResult, TrimSolver
 from include.sim import TimeSim
+from include.plot import Plotter
 
 
 def main() -> TrimResult | dict[str, object]:
@@ -13,7 +16,10 @@ def main() -> TrimResult | dict[str, object]:
         return TrimSolver(CONFIG).solve()
 
     elif CONFIG.get("trimming") == 0:
-        return TimeSim(TRIM, CONFIG).run_sim()
+        trimmed = TrimSolver(CONFIG).solve()
+        if not trimmed.converged:
+            raise RuntimeError(f"Trim did not converge: {trimmed.message}")
+        return TimeSim(asdict(trimmed), CONFIG).run_sim()
 
     else:
         raise ValueError(
@@ -22,4 +28,5 @@ def main() -> TrimResult | dict[str, object]:
 
 if __name__ == "__main__":
     result = main()
-    print()
+    if isinstance(result, dict):
+        Plotter("output").save_all(result)

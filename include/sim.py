@@ -1,4 +1,7 @@
-"""Time-domain simulation initialized from a saved trim solution."""
+"""Time-domain simulation initialized from a trim solution."""
+
+import csv
+from pathlib import Path
 
 import numpy as np
 
@@ -40,6 +43,13 @@ class TimeSim:
         self.rudder_deg = float(self.trimmed["rudder_deg"])
         self.throttle = float(self.trimmed["throttle"])
 
+        self.trim_controls = np.array([
+            self.elevator_deg,
+            self.aileron_deg,
+            self.rudder_deg,
+            self.throttle,
+        ])
+
         if self.true_airspeed_mps <= 0.0:
             raise ValueError("Trim true_airspeed_mps must be positive")
         if not 0.0 <= self.throttle <= 1.0:
@@ -50,6 +60,9 @@ class TimeSim:
         self.simulation_time_s = float(simulation.get("simulation_time", 10.0))
         if self.time_step_s <= 0.0 or self.simulation_time_s < 0.0:
             raise ValueError("Simulation time_step must be positive and duration nonnegative")
+        self.control_times_s, self.control_deltas = self._load_control_schedule(
+            simulation.get("control_input_file")
+        )
 
         self.gravity_mps2 = float(self.aircraft["g"])
         self.inertia_tensor_kgm2 = np.array([
@@ -97,6 +110,59 @@ class TimeSim:
         )
 
         self.history: dict[str, list] = {}
+
+    def _load_control_schedule(self, filename: str) -> tuple[np.ndarray, np.ndarray]:
+        """Load sparse, zero-order-hold changes from trim controls."""
+        columns = (
+            "elevator_delta_deg",
+            "aileron_delta_deg",
+            "rudder_delta_deg",
+            "throttle_delta",
+        )
+        if filename is None:
+            return np.array([0.0]), np.zeros((1, len(columns)))
+
+        input_path = Path(filename)
+        if not input_path.is_absolute():
+            input_path = Path(__file__).resolve().parent.parent / input_path
+
+        times = []
+        deltas = []
+        with input_path.open(newline="", encoding="utf-8") as csv_file:
+            reader = csv.DictReader(csv_file)
+            if reader.fieldnames is None or "time_s" not in reader.fieldnames:
+                raise ValueError(f"Control input CSV {input_path} must have a time_s column")
+            for row in reader:
+                if not row.get("time_s", "").strip():
+                    continue
+                times.append(float(row["time_s"]))
+                deltas.append([
+                    float(row.get(column) or 0.0) for column in columns
+                ])
+
+        if not times:
+            raise ValueError(f"Control input CSV {input_path} has no schedule rows")
+        control_times_s = np.asarray(times, dtype=float)
+        control_deltas = np.asarray(deltas, dtype=float)
+        if not np.all(np.isfinite(control_times_s)) or not np.all(np.isfinite(control_deltas)):
+            raise ValueError("Control input times and values must be finite")
+        if control_times_s[0] < 0.0 or np.any(np.diff(control_times_s) <= 0.0):
+            raise ValueError("Control input times must be nonnegative and strictly increasing")
+        if control_times_s[0] == 0.0 and not np.allclose(control_deltas[0], 0.0):
+            raise ValueError("Control deltas at time zero must be zero to preserve trim")
+        return control_times_s, control_deltas
+
+    def _apply_control_schedule(self, time_s: float) -> None:
+        """Apply the latest command row at or before the current time."""
+        index = int(np.searchsorted(self.control_times_s, time_s, side="right") - 1)
+        delta = self.control_deltas[index] if index >= 0 else np.zeros(4)
+        elevator, aileron, rudder, throttle = self.trim_controls + delta
+        if not 0.0 <= throttle <= 1.0:
+            raise ValueError(f"Commanded throttle at t={time_s:.3f} s is outside [0, 1]")
+        self.elevator_deg = float(elevator)
+        self.aileron_deg = float(aileron)
+        self.rudder_deg = float(rudder)
+        self.throttle = float(throttle)
 
     def _evaluate_forces(self, alpha_dot_degps: float) -> tuple[np.ndarray, np.ndarray]:
         """Refresh aerodynamic and propulsion loads for the current state."""
@@ -148,6 +214,10 @@ class TimeSim:
             "euler_angles_deg": [],
             "alpha_deg": [],
             "beta_deg": [],
+            "elevator_deg": [],
+            "aileron_deg": [],
+            "rudder_deg": [],
+            "throttle": [],
             "aero_forces_and_moments_N_Nm": [],
             "thrust_force_and_moments_N_Nm": [],
         }
@@ -157,6 +227,7 @@ class TimeSim:
         previous_alpha_deg = self.alpha_deg
         previous_step_s = self.time_step_s
         while True:
+            self._apply_control_schedule(time_s)
             air_velocity_body_mps = self.motion.Aero_Velocity(self.wind_inertial_mps)
             current_alpha_deg, _ = self.motion.Aero_Angles(air_velocity_body_mps)
             if time_s <= 0.0:
@@ -175,6 +246,10 @@ class TimeSim:
             history["euler_angles_deg"].append(self.motion.euler_angles_deg.copy())
             history["alpha_deg"].append(self.alpha_deg)
             history["beta_deg"].append(self.beta_deg)
+            history["elevator_deg"].append(self.elevator_deg)
+            history["aileron_deg"].append(self.aileron_deg)
+            history["rudder_deg"].append(self.rudder_deg)
+            history["throttle"].append(self.throttle)
             history["aero_forces_and_moments_N_Nm"].append(aero_loads.copy())
             history["thrust_force_and_moments_N_Nm"].append(propulsion_loads.copy())
 
