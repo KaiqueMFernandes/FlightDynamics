@@ -36,7 +36,7 @@ class EqM:
 
         inertia_tensor = np.asarray(inertia_tensor_kgm2, dtype=float)
         if inertia_tensor.shape != (3, 3):
-            raise ValueError("inertia_tensor_kgm2 must contain three principal moments or be a 3x3 tensor")
+            raise ValueError("inertia_tensor_kgm2 must be a 3x3 tensor")
         if not np.allclose(inertia_tensor, inertia_tensor.T):
             raise ValueError("inertia_tensor_kgm2 must be symmetric")
         if np.any(np.linalg.eigvalsh(inertia_tensor) <= 0):
