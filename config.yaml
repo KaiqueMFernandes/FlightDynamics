@@ -1,7 +1,7 @@
 # Sim settings
 simulation:
   time_step: 0.01 # s
-  simulation_time: 10.0 # s
+  simulation_time: 100.0 # s
   control_input_file: inputs/controls.csv # zero-order-held changes from trim controls
 
 # Mass & Aircraft properties
@@ -87,10 +87,10 @@ trimming: 0
 trim:
   # Options: level_cruise, pitch_specified_climb
   scenario: level_cruise
-  altitude_m: 1000.0
-  true_airspeed_mps: 100.0
+  altitude_m: 600.0
+  true_airspeed_mps: 55.0
   # Used only by pitch_specified_climb; pitch is solved from alpha in level_cruise.
-  pitch_angle_deg: 5.0
+  pitch_angle_deg: 0.0
   heading_deg: 0.0
   initial_guess:
     alpha_deg: 3.0
